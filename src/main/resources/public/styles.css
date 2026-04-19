@@ -117,18 +117,36 @@ main { /* wraps video-panel and chat-panel */
     }
   }
 
-  .chat-controls {
+    .chat-controls {
     display: flex;
+    position: relative;
 
     .messaging {
       display: flex;
       flex-grow: 1;
+      align-items: center;
+
+      & button#emojiBtn,
+      & button#imageBtn {
+        width: 40px;
+        padding: 0;
+        font-size: 20px;
+        background: transparent;
+        color: #666;
+        margin: 0 4px;
+        min-width: 40px;
+      }
+
+      & button#emojiBtn:hover,
+      & button#imageBtn:hover {
+        background: #e0e0e0;
+      }
 
       & input {
-        margin: 0 16px;
+        margin: 0 8px;
         width: 100%;
         height: 40px;
-        padding: 16px;
+        padding: 8px 12px;
         border: 0;
         border-radius: var(--border-radius-small);
         font-size: 16px;
@@ -142,6 +160,38 @@ main { /* wraps video-panel and chat-panel */
     .pairing button {
       width: 120px;
     }
+  }
+
+  .emoji-panel {
+    position: absolute;
+    bottom: 100%;
+    left: 0;
+    background: white;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 12px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.15);
+    z-index: 100;
+    margin-bottom: 8px;
+  }
+
+  .emoji-grid {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 4px;
+  }
+
+  .chat-image {
+    max-width: 300px;
+    max-height: 300px;
+    border-radius: 8px;
+    cursor: pointer;
+    object-fit: contain;
+  }
+
+  .message .chat-image {
+    display: block;
+    margin-top: 4px;
   }
 }
 

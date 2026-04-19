@@ -56,6 +56,12 @@ public class OmeglinMain {
                     post("/list", UserFriendsHandler::listFriends);
                     // 查询待处理的好友申请
                     post("/pending", UserFriendsHandler::listPendingRequests);
+                    // 拉黑好友
+                    post("/block", UserFriendsHandler::blockFriend);
+                    // 解除拉黑好友
+                    post("/unblock", UserFriendsHandler::unblockFriend);
+                    // 删除好友
+                    post("/remove", UserFriendsHandler::removeFriend);
                 });
             });
 
