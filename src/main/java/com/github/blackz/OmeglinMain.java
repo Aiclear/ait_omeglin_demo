@@ -48,8 +48,14 @@ public class OmeglinMain {
 
                 // user_friends
                 path("/api/user_friends", () -> {
-                    // 成为朋友
+                    // 发起好友申请
                     post("/make", UserFriendsHandler::makeFriend);
+                    // 确认好友申请
+                    post("/accept", UserFriendsHandler::acceptFriend);
+                    // 查询好友列表
+                    post("/list", UserFriendsHandler::listFriends);
+                    // 查询待处理的好友申请
+                    post("/pending", UserFriendsHandler::listPendingRequests);
                 });
             });
 

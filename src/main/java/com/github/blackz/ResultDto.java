@@ -39,6 +39,10 @@ public class ResultDto {
         return new ResultDto(ERROR_CODE, "服务器异常请联系管理员", null);
     }
 
+    public static ResultDto error(String message) {
+        return new ResultDto(ERROR_CODE, message, null);
+    }
+
     public static ResultDto from(ErrorDesc error) {
         return new ResultDto(error.getCode(), error.getMessage(), null);
     }
