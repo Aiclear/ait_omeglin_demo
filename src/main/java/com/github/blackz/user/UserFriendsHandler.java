@@ -20,45 +20,33 @@ public class UserFriendsHandler {
         MakeFriendDto makeFriendDto = context.bodyAsClass(MakeFriendDto.class);
         UserInformation userInfo = SecurityContext.getContext();
         String currentUserCode = userInfo.getUserCode();
+        String friendCode = makeFriendDto.getFriendCode();
 
-        UserFriends existingFriendship = findFriendship(currentUserCode, makeFriendDto.getFriendCode());
-        
+        if (currentUserCode.equals(friendCode)) {
+            context.json(ResultDto.error("不能添加自己为好友"));
+            return;
+        }
+
+        UserFriends existingFriendship = findFriendship(currentUserCode, friendCode);
+
         if (existingFriendship != null) {
             if ("1".equals(existingFriendship.getXToYState()) && "1".equals(existingFriendship.getYToXState())) {
                 context.json(ResultDto.error("你们已经是好友了"));
                 return;
             }
-            
-            String xToYState = existingFriendship.getXToYState();
-            String yToXState = existingFriendship.getYToXState();
-            String proactiveCode = existingFriendship.getProactiveUserCode();
-            
-            if ("0".equals(xToYState) && "0".equals(yToXState)) {
-                if (currentUserCode.equals(proactiveCode)) {
-                    context.json(ResultDto.error("您已发送好友申请，请等待对方确认"));
-                    return;
-                } else {
-                    existingFriendship.setXToYState("1");
-                    existingFriendship.setYToXState("1");
-                    existingFriendship.setUpdateTime(LocalDateTime.now());
-                    AppHibernate.inTransaction(session -> session.update(existingFriendship));
-                    context.json(ResultDto.ok());
-                    return;
-                }
-            }
         }
 
         UserFriends userFriends = new UserFriends();
-        if (currentUserCode.compareTo(makeFriendDto.getFriendCode()) < 0) {
+        if (currentUserCode.compareTo(friendCode) < 0) {
             userFriends.setUserCodeX(currentUserCode);
-            userFriends.setUserCodeY(makeFriendDto.getFriendCode());
+            userFriends.setUserCodeY(friendCode);
         } else {
-            userFriends.setUserCodeX(makeFriendDto.getFriendCode());
+            userFriends.setUserCodeX(friendCode);
             userFriends.setUserCodeY(currentUserCode);
         }
-        userFriends.setProactiveUserCode(currentUserCode);
-        userFriends.setXToYState("0");
-        userFriends.setYToXState("0");
+        userFriends.setProactiveUserCode(friendCode);
+        userFriends.setXToYState("1");
+        userFriends.setYToXState("1");
         userFriends.setCreateTime(LocalDateTime.now());
         userFriends.setUpdateTime(LocalDateTime.now());
 
@@ -73,7 +61,7 @@ public class UserFriendsHandler {
         String currentUserCode = userInfo.getUserCode();
 
         UserFriends friendship = findFriendship(currentUserCode, acceptFriendDto.getFriendCode());
-        
+
         if (friendship == null) {
             context.json(ResultDto.error("不存在好友申请"));
             return;

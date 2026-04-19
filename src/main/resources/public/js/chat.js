@@ -18,9 +18,7 @@ export class Chat {
             if (this.#input.value.trim() === "") {
                 return this.#input.value = "";
             }
-            this.#addToLog("local", this.#input.value);
-            this.#peerConnection.dataChannel.send(
-                JSON.stringify({chat: this.#input.value}));
+            this.#handleSendMessage(this.#input.value);
             this.#input.value = "";
         });
 
@@ -60,9 +58,44 @@ export class Chat {
 
     addRemoteMessage = (message) => this.#addToLog("remote", message)
 
+    #handleSendMessage(message) {
+        const trimmedMessage = message.trim();
+        const userInfo = getUserInfo();
+
+        if (trimmedMessage === "@make_friend") {
+            const requestMessage = `@make_friend$${JSON.stringify({
+                userCode: userInfo.code,
+                username: userInfo.username
+            })}`;
+            this.#peerConnection.dataChannel.send(
+                JSON.stringify({chat: requestMessage}));
+            this.#log.insertAdjacentHTML("beforeend",
+                `<div class="message local">已发送好友请求，正在等待对方确认... 😊</div>`);
+        } else if (trimmedMessage === "@friends") {
+            this.#log.insertAdjacentHTML("beforeend",
+                `<div class="message local">正在查询好友列表...</div>`);
+            this.#peerConnection.dataChannel.send(
+                JSON.stringify({chat: trimmedMessage}));
+            this.#loadFriendsList();
+        } else if (trimmedMessage === "@pending") {
+            this.#log.insertAdjacentHTML("beforeend",
+                `<div class="message local">正在查询待处理的好友申请...</div>`);
+            this.#peerConnection.dataChannel.send(
+                JSON.stringify({chat: trimmedMessage}));
+            this.#loadPendingRequests();
+        } else {
+            this.#log.insertAdjacentHTML("beforeend",
+                `<div class="message local">${message}</div>`);
+            this.#peerConnection.dataChannel.send(
+                JSON.stringify({chat: message}));
+        }
+
+        this.#log.scrollTop = this.#log.scrollHeight;
+    }
+
     #addToLog(owner, message) {
         if ("local" === owner) {
-            this.#handleLocalLog(owner, message);
+            return;
         } else if ("remote" === owner) {
             this.#handleRemoteMessage(owner, message);
         } else {
@@ -73,97 +106,86 @@ export class Chat {
         this.#log.scrollTop = this.#log.scrollHeight;
     }
 
-    #handleLocalLog(owner, message) {
-        const trimmedMessage = message.trim();
-        
-        if (trimmedMessage === "@make_friend") {
-            this.#log.insertAdjacentHTML("beforeend",
-                `<div class="message ${owner}">已发送好友请求，正在等待对方确认... 😊</div>`);
-        } else if (trimmedMessage === "@friends") {
-            this.#log.insertAdjacentHTML("beforeend",
-                `<div class="message ${owner}">正在查询好友列表...</div>`);
-            this.#loadFriendsList();
-        } else if (trimmedMessage === "@pending") {
-            this.#log.insertAdjacentHTML("beforeend",
-                `<div class="message ${owner}">正在查询待处理的好友申请...</div>`);
-            this.#loadPendingRequests();
-        } else {
-            this.#justAddToLog(owner, message);
-        }
-    }
-
     #handleRemoteMessage(owner, message) {
         const trimmedMessage = message.trim();
-        
-        if (trimmedMessage === "@make_friend") {
-            this.#log.insertAdjacentHTML("beforeend",
-                `<div class="message ${owner}">
-                              对方申请成为好友 
-                              <button class="btn-accept-friend" data-user-code="" style="margin-left: 10px; padding: 5px 10px; background-color: #4CAF50; color: white; border: none; border-radius: 4px; cursor: pointer;">确认</button> 
-                              <button class="btn-refuse-friend" data-user-code="" style="margin-left: 5px; padding: 5px 10px; background-color: #f44336; color: white; border: none; border-radius: 4px; cursor: pointer;">拒绝</button>
-                          </div>`);
 
-            const that = this;
-            const lastMessage = this.#log.lastElementChild;
-            const acceptBtn = lastMessage.querySelector('.btn-accept-friend');
-            const refuseBtn = lastMessage.querySelector('.btn-refuse-friend');
+        if (trimmedMessage.startsWith("@make_friend$")) {
+            try {
+                const requesterInfo = JSON.parse(trimmedMessage.substring(13));
+                this.#log.insertAdjacentHTML("beforeend",
+                    `<div class="message ${owner}">
+                                  ${requesterInfo.username} 申请成为好友 
+                                  <button class="btn-accept-friend" data-user-code="${requesterInfo.userCode}" data-username="${requesterInfo.username}" style="margin-left: 10px; padding: 5px 10px; background-color: #4CAF50; color: white; border: none; border-radius: 4px; cursor: pointer;">确认</button> 
+                                  <button class="btn-refuse-friend" data-user-code="${requesterInfo.userCode}" data-username="${requesterInfo.username}" style="margin-left: 5px; padding: 5px 10px; background-color: #f44336; color: white; border: none; border-radius: 4px; cursor: pointer;">拒绝</button>
+                              </div>`);
 
-            if (acceptBtn) {
-                acceptBtn.addEventListener('click', function() {
-                    that.#handleAcceptFriend(acceptBtn, refuseBtn);
-                });
-            }
+                const that = this;
+                const lastMessage = this.#log.lastElementChild;
+                const acceptBtn = lastMessage.querySelector('.btn-accept-friend');
+                const refuseBtn = lastMessage.querySelector('.btn-refuse-friend');
 
-            if (refuseBtn) {
-                refuseBtn.addEventListener('click', function() {
-                    that.#handleRefuseFriend(acceptBtn, refuseBtn);
-                });
+                if (acceptBtn) {
+                    acceptBtn.addEventListener('click', function() {
+                        that.#handleAcceptFriend(acceptBtn, refuseBtn);
+                    });
+                }
+
+                if (refuseBtn) {
+                    refuseBtn.addEventListener('click', function() {
+                        that.#handleRefuseFriend(acceptBtn, refuseBtn);
+                    });
+                }
+            } catch (e) {
+                console.error("解析好友请求信息失败:", e);
+                this.#log.insertAdjacentHTML("beforeend",
+                    `<div class="message ${owner}">对方发送了好友请求，但信息解析失败</div>`);
             }
         } else if (trimmedMessage === "@friend.no") {
             this.#log.insertAdjacentHTML("beforeend",
                 `<div class="message ${owner}">对方拒绝了你的好友申请</div>`);
-        } else if (trimmedMessage.startsWith("@friend.ok")) {
-            let remoteUserInfo = JSON.parse(trimmedMessage.split("$")[1]);
-
-            const that = this;
-            b_post("/api/user_friends/make", {
-                friendCode: remoteUserInfo.userCode,
-            }, () => {
-                that.#log.insertAdjacentHTML("beforeend",
-                    `<div class="message ${owner}">${remoteUserInfo.username} 同意了你的好友申请，你们现在是好友了！</div>`);
-            }, (err) => {
-                that.#log.insertAdjacentHTML("beforeend",
-                    `<div class="message ${owner}">添加失败: ${err.message || JSON.stringify(err)}</div>`);
-            });
+        } else if (trimmedMessage.startsWith("@friend.ok$")) {
+            try {
+                const confirmerInfo = JSON.parse(trimmedMessage.substring(11));
+                this.#log.insertAdjacentHTML("beforeend",
+                    `<div class="message ${owner}">${confirmerInfo.username} 同意了你的好友申请，你们现在是好友了！</div>`);
+            } catch (e) {
+                this.#log.insertAdjacentHTML("beforeend",
+                    `<div class="message ${owner}">对方同意了你的好友申请！</div>`);
+            }
         } else if (trimmedMessage === "@friends") {
             this.#loadFriendsList();
         } else if (trimmedMessage === "@pending") {
             this.#loadPendingRequests();
         } else {
-            this.#justAddToLog(owner, message);
+            this.#log.insertAdjacentHTML("beforeend",
+                `<div class="message ${owner}">${message}</div>`);
         }
+
+        this.#log.scrollTop = this.#log.scrollHeight;
     }
 
     #handleAcceptFriend(acceptBtn, refuseBtn) {
         const userInfo = getUserInfo();
+        const requesterCode = acceptBtn.dataset.userCode;
+        const requesterName = acceptBtn.dataset.username;
         const that = this;
 
-        this.#peerConnection.dataChannel.send(
-            JSON.stringify({
-                chat: `@friend.ok$${JSON.stringify({
-                    userCode: userInfo.code,
-                    username: userInfo.username
-                })}`
-            })
-        );
-
-        b_post("/api/user_friends/accept", {
-            friendCode: acceptBtn.dataset.userCode || "temp_code",
+        b_post("/api/user_friends/make", {
+            friendCode: requesterCode,
         }, () => {
             acceptBtn.style.display = 'none';
             refuseBtn.style.display = 'none';
             that.#log.insertAdjacentHTML("beforeend",
-                `<div class="message server">已同意好友申请</div>`);
+                `<div class="message server">已同意和 ${requesterName} 成为好友</div>`);
+
+            that.#peerConnection.dataChannel.send(
+                JSON.stringify({
+                    chat: `@friend.ok$${JSON.stringify({
+                        userCode: userInfo.code,
+                        username: userInfo.username
+                    })}`
+                })
+            );
         }, (err) => {
             that.#log.insertAdjacentHTML("beforeend",
                 `<div class="message server">操作失败: ${err.message || JSON.stringify(err)}</div>`);
@@ -171,6 +193,8 @@ export class Chat {
     }
 
     #handleRefuseFriend(acceptBtn, refuseBtn) {
+        const requesterName = acceptBtn.dataset.username || "对方";
+
         this.#peerConnection.dataChannel.send(
             JSON.stringify({chat: "@friend.no"})
         );
@@ -178,16 +202,16 @@ export class Chat {
         acceptBtn.style.display = 'none';
         refuseBtn.style.display = 'none';
         this.#log.insertAdjacentHTML("beforeend",
-            `<div class="message server">已拒绝好友申请</div>`);
+            `<div class="message server">已拒绝了 ${requesterName} 的好友申请</div>`);
     }
 
     async #loadFriendsList() {
         try {
             const response = await post("/api/user_friends/list", null);
-            
+
             if (response && response.code === "200" && response.data) {
                 const friends = response.data;
-                
+
                 if (friends.length === 0) {
                     this.#log.insertAdjacentHTML("beforeend",
                         `<div class="message server">
@@ -200,7 +224,7 @@ export class Chat {
                         friendListHtml += `<li>👤 ${friend.username} (${friend.userCode})</li>`;
                     });
                     friendListHtml += `</ul></div>`;
-                    
+
                     this.#log.insertAdjacentHTML("beforeend", friendListHtml);
                 }
             } else {
@@ -212,17 +236,17 @@ export class Chat {
             this.#log.insertAdjacentHTML("beforeend",
                 `<div class="message server">查询好友列表时发生错误</div>`);
         }
-        
+
         this.#log.scrollTop = this.#log.scrollHeight;
     }
 
     async #loadPendingRequests() {
         try {
             const response = await post("/api/user_friends/pending", null);
-            
+
             if (response && response.code === "200" && response.data) {
                 const requests = response.data;
-                
+
                 if (requests.length === 0) {
                     this.#log.insertAdjacentHTML("beforeend",
                         `<div class="message server">
@@ -235,7 +259,7 @@ export class Chat {
                         requestListHtml += `<li>👤 ${request.username} (${request.userCode}) - ${request.createTime || '未知时间'}</li>`;
                     });
                     requestListHtml += `</ul></div>`;
-                    
+
                     this.#log.insertAdjacentHTML("beforeend", requestListHtml);
                 }
             } else {
@@ -247,12 +271,7 @@ export class Chat {
             this.#log.insertAdjacentHTML("beforeend",
                 `<div class="message server">查询待处理申请时发生错误</div>`);
         }
-        
-        this.#log.scrollTop = this.#log.scrollHeight;
-    }
 
-    #justAddToLog(owner, message) {
-        this.#log.insertAdjacentHTML("beforeend",
-            `<div class="message ${owner}">${message}</div>`);
+        this.#log.scrollTop = this.#log.scrollHeight;
     }
 }
