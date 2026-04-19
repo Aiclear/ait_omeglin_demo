@@ -21,8 +21,8 @@ import lombok.Data;
 public class UserFriends {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.AUTO)
-    private Integer id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
     @Column(name = "user_code_x")
     private String userCodeX;

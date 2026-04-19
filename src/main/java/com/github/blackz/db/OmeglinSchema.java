@@ -25,7 +25,7 @@ public class OmeglinSchema {
             try (var statement = connection.createStatement()) {
                 statement.execute("""
                     create table users (
-                        id         bigint not null primary key,
+                        id         integer primary key autoincrement,
                         code       varchar(255),
                         email      varchar(255),
                         birth_date date,
@@ -39,7 +39,7 @@ public class OmeglinSchema {
                 statement.execute("""
                     create table if not exists user_friends
                     (
-                        id                  bigint not null primary key,
+                        id                  integer primary key autoincrement,
                         user_code_x         varchar(255),
                         user_code_y         varchar(255),
                         proactive_user_code varchar(255),
