@@ -19,6 +19,7 @@ public class Matchmaking {
     private static final ConcurrentLinkedQueue<Exchange> queue = new ConcurrentLinkedQueue<>();
     private static final Map<String, WsContext> userConnections = new ConcurrentHashMap<>();
     private static final Map<WsContext, String> contextToUser = new ConcurrentHashMap<>();
+    private static final Map<String, ActivePair> activePairs = new ConcurrentHashMap<>();
 
     public static void websocket(WsConfig ws) {
         ws.onConnect(ctx -> {
@@ -32,12 +33,13 @@ public class Matchmaking {
             }
         });
         ws.onClose(ctx -> {
-            pairingAbort(ctx);
             String userCode = contextToUser.remove(ctx);
             if (userCode != null) {
                 userConnections.remove(userCode);
+                removeFromActivePairs(userCode);
                 logger.info("User disconnected: {}", userCode);
             }
+            pairingAbort(ctx);
         });
         ws.onMessage(user -> {
             logger.info("Received message: {}", user.message());
@@ -53,6 +55,7 @@ public class Matchmaking {
                             send(exchange.otherUser(user), message);
                         } else {
                             logger.warn("Message blocked due to block relationship");
+                            sendForcedDisconnect(exchange);
                         }
                     } else {
                         logger.warn("Received SDP message from unpaired user");
@@ -136,17 +139,68 @@ public class Matchmaking {
         return "2".equals(xToY) || "2".equals(yToX);
     }
 
-    public static void disconnectUsers(String userCode1, String userCode2) {
-        Exchange exchange = findExchangeByUserCodes(userCode1, userCode2);
-        if (exchange != null) {
-            send(exchange.a, new Message("FORCED_DISCONNECT"));
-            send(exchange.b, new Message("FORCED_DISCONNECT"));
-            queue.remove(exchange);
-            logger.info("Forced disconnect between {} and {}", userCode1, userCode2);
+    private static String getPairKey(String userCode1, String userCode2) {
+        if (userCode1 == null || userCode2 == null) {
+            return null;
+        }
+        return userCode1.compareTo(userCode2) < 0 
+            ? userCode1 + "_" + userCode2 
+            : userCode2 + "_" + userCode1;
+    }
+
+    private static void addActivePair(Exchange exchange) {
+        String codeA = getUserCode(exchange.a);
+        String codeB = getUserCode(exchange.b);
+        if (codeA != null && codeB != null) {
+            String key = getPairKey(codeA, codeB);
+            activePairs.put(key, new ActivePair(exchange.a, exchange.b, codeA, codeB));
+            logger.info("Added active pair: {} <-> {}", codeA, codeB);
         }
     }
 
-    private static Exchange findExchangeByUserCodes(String userCode1, String userCode2) {
+    private static void removeFromActivePairs(String userCode) {
+        var keysToRemove = activePairs.entrySet().stream()
+            .filter(e -> e.getValue().containsUser(userCode))
+            .map(Map.Entry::getKey)
+            .toList();
+        
+        for (String key : keysToRemove) {
+            ActivePair pair = activePairs.remove(key);
+            logger.info("Removed active pair: {} <-> {}", pair.userCodeA, pair.userCodeB);
+        }
+    }
+
+    private static void sendForcedDisconnect(Exchange exchange) {
+        send(exchange.a, new Message("FORCED_DISCONNECT"));
+        send(exchange.b, new Message("FORCED_DISCONNECT"));
+        logger.info("Sent FORCED_DISCONNECT to both users");
+    }
+
+    public static void disconnectUsers(String userCode1, String userCode2) {
+        String key = getPairKey(userCode1, userCode2);
+        if (key == null) {
+            return;
+        }
+
+        ActivePair activePair = activePairs.get(key);
+        if (activePair != null) {
+            send(activePair.ctxA, new Message("FORCED_DISCONNECT"));
+            send(activePair.ctxB, new Message("FORCED_DISCONNECT"));
+            activePairs.remove(key);
+            logger.info("Forced disconnect between {} and {}", userCode1, userCode2);
+            return;
+        }
+
+        Exchange queuedExchange = findExchangeByUserCodesFromQueue(userCode1, userCode2);
+        if (queuedExchange != null) {
+            send(queuedExchange.a, new Message("FORCED_DISCONNECT"));
+            send(queuedExchange.b, new Message("FORCED_DISCONNECT"));
+            queue.remove(queuedExchange);
+            logger.info("Forced disconnect (queued) between {} and {}", userCode1, userCode2);
+        }
+    }
+
+    private static Exchange findExchangeByUserCodesFromQueue(String userCode1, String userCode2) {
         return queue.stream()
             .filter(ex -> {
                 String codeA = getUserCode(ex.a);
@@ -157,6 +211,10 @@ public class Matchmaking {
             })
             .findFirst()
             .orElse(null);
+    }
+
+    private static Exchange findExchangeByUserCodes(String userCode1, String userCode2) {
+        return findExchangeByUserCodesFromQueue(userCode1, userCode2);
     }
 
     private static boolean canPairWith(WsContext user1, WsContext user2) {
@@ -197,6 +255,9 @@ public class Matchmaking {
         var exchange = findExchange(user);
         if (exchange != null) {
             exchange.doneCount++;
+            if (exchange.doneCount == 2) {
+                addActivePair(exchange);
+            }
         }
 
         queue.removeIf(ex -> ex.doneCount == 2);
@@ -234,6 +295,24 @@ public class Matchmaking {
 
         public WsContext otherUser(WsContext user) {
             return user.equals(a) ? b : a;
+        }
+    }
+
+    static class ActivePair {
+        public WsContext ctxA;
+        public WsContext ctxB;
+        public String userCodeA;
+        public String userCodeB;
+
+        public ActivePair(WsContext ctxA, WsContext ctxB, String userCodeA, String userCodeB) {
+            this.ctxA = ctxA;
+            this.ctxB = ctxB;
+            this.userCodeA = userCodeA;
+            this.userCodeB = userCodeB;
+        }
+
+        public boolean containsUser(String userCode) {
+            return userCodeA.equals(userCode) || userCodeB.equals(userCode);
         }
     }
 
