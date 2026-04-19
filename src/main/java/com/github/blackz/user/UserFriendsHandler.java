@@ -286,6 +286,8 @@ public class UserFriendsHandler {
 
         AppHibernate.inTransaction(session -> session.delete(friendship));
 
+        Matchmaking.disconnectUsers(currentUserCode, friendCode);
+
         context.json(ResultDto.ok("已成功删除好友"));
     }
 
