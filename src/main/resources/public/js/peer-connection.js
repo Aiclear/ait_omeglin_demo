@@ -48,6 +48,10 @@ export class PeerConnection {
                 this.handleIceCandidate(
                     JSON.parse(message.data));
             }
+            if (message.name === "FORCED_DISCONNECT") {
+                console.log("Received forced disconnect message");
+                this.disconnect("REMOTE");
+            }
         });
         ws.addEventListener("close", async () => {
             while (this.sdpExchange.readyState === WebSocket.CLOSED) {

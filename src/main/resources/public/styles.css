@@ -55,14 +55,16 @@ main { /* wraps video-panel and chat-panel */
   display: grid;
   grid-template-columns: 4fr 7fr; /* video panel is 4/11 of the width, chat panel is 7/11 */
   grid-column-gap: var(--spacing);
-  overflow: auto;
+  overflow: hidden;
+  min-height: 0;
 }
 
 .video-panel {
   display: grid;
   grid-template-rows: 1fr 1fr;
   grid-row-gap: var(--spacing);
-  overflow: auto;
+  overflow: hidden;
+  min-height: 0;
 
   & section {
     overflow: auto;
@@ -92,13 +94,16 @@ main { /* wraps video-panel and chat-panel */
   background: #f2f2f2;
   border-radius: var(--border-radius-large);
   position: relative;
+  overflow: hidden;
+  min-height: 0;
 
   .chat-log {
     padding: var(--spacing);
     background: #fff;
-    overflow-y: scroll;
+    overflow-y: auto;
     border-radius: var(--border-radius-small);
     line-height: 1.4;
+    min-height: 0;
 
     .message {
       margin-bottom: 8px;

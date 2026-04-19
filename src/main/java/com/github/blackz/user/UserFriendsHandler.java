@@ -1,5 +1,6 @@
 package com.github.blackz.user;
 
+import com.github.blackz.Matchmaking;
 import com.github.blackz.ResultDto;
 import com.github.blackz.db.AppHibernate;
 import com.github.blackz.db.entity.User;
@@ -94,7 +95,7 @@ public class UserFriendsHandler {
             session.createQuery(
                 "select uf from UserFriends uf " +
                 "where (uf.userCodeX = :userCode or uf.userCodeY = :userCode) " +
-                "and uf.xToYState = '1' and uf.yToXState = '1'",
+                "and not (uf.xToYState = '0' and uf.yToXState = '0')",
                 UserFriends.class
             )
             .setParameter("userCode", currentUserCode)
@@ -104,10 +105,17 @@ public class UserFriendsHandler {
         List<FriendInfoDto> friendList = new ArrayList<>();
         for (UserFriends uf : friendships) {
             String friendCode;
+            String myState;
+            String friendState;
+
             if (currentUserCode.equals(uf.getUserCodeX())) {
                 friendCode = uf.getUserCodeY();
+                myState = uf.getXToYState();
+                friendState = uf.getYToXState();
             } else {
                 friendCode = uf.getUserCodeX();
+                myState = uf.getYToXState();
+                friendState = uf.getXToYState();
             }
 
             User friendUser = findUserByCode(friendCode);
@@ -116,6 +124,19 @@ public class UserFriendsHandler {
                 friendInfo.setUserCode(friendUser.getCode());
                 friendInfo.setUsername(friendUser.getUsername());
                 friendInfo.setEmail(friendUser.getEmail());
+                friendInfo.setMyState(myState);
+                friendInfo.setFriendState(friendState);
+
+                String statusText = "正常";
+                if ("2".equals(myState) && "2".equals(friendState)) {
+                    statusText = "互相拉黑";
+                } else if ("2".equals(myState)) {
+                    statusText = "我已拉黑";
+                } else if ("2".equals(friendState)) {
+                    statusText = "对方拉黑我";
+                }
+                friendInfo.setStatus(statusText);
+
                 friendList.add(friendInfo);
             }
         }
@@ -197,8 +218,8 @@ public class UserFriendsHandler {
         String xToYState = friendship.getXToYState();
         String yToXState = friendship.getYToXState();
 
-        if (!"1".equals(xToYState) || !"1".equals(yToXState)) {
-            context.json(ResultDto.error("对方不是您的好友"));
+        if ("2".equals(currentUserCode.equals(friendship.getUserCodeX()) ? xToYState : yToXState)) {
+            context.json(ResultDto.error("您已经拉黑了该好友"));
             return;
         }
 
@@ -210,6 +231,8 @@ public class UserFriendsHandler {
         friendship.setUpdateTime(LocalDateTime.now());
 
         AppHibernate.inTransaction(session -> session.update(friendship));
+
+        Matchmaking.disconnectUsers(currentUserCode, friendCode);
 
         context.json(ResultDto.ok("已成功拉黑好友"));
     }
@@ -336,6 +359,9 @@ public class UserFriendsHandler {
         private String userCode;
         private String username;
         private String email;
+        private String myState;
+        private String friendState;
+        private String status;
     }
 
     @Data

@@ -519,11 +519,24 @@ export class Chat {
                 } else {
                     let friendListHtml = `<div class="message server"><strong>📋 我的好友列表 (共${friends.length}位)</strong><br><ul style="margin: 10px 0; padding-left: 20px;">`;
                     friends.forEach(friend => {
-                        friendListHtml += `<li>👤 ${friend.username} (${friend.userCode})</li>`;
+                        let statusColor = '#4CAF50';
+                        let statusEmoji = '✅';
+                        if (friend.status === '我已拉黑') {
+                            statusColor = '#ff9800';
+                            statusEmoji = '🚫';
+                        } else if (friend.status === '对方拉黑我') {
+                            statusColor = '#f44336';
+                            statusEmoji = '⚠️';
+                        } else if (friend.status === '互相拉黑') {
+                            statusColor = '#9e9e9e';
+                            statusEmoji = '🔒';
+                        }
+                        friendListHtml += `<li>${statusEmoji} ${friend.username} (${friend.userCode}) - <span style="color:${statusColor}; font-weight:bold;">${friend.status}</span></li>`;
                     });
                     friendListHtml += `</ul>
                         <div style="margin-top: 10px; padding-top: 10px; border-top: 1px dashed #ccc;">
-                            <em>提示: 使用 @block, @unblock, @remove_friend 指令管理好友</em>
+                            <em>提示: 使用 @block, @unblock, @remove_friend 指令管理好友</em><br>
+                            <em>示例: @block USER_123, @unblock USER_123, @remove_friend USER_123</em>
                         </div>
                     </div>`;
 
