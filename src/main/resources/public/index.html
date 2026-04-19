@@ -36,9 +36,42 @@
         <button id="leavePairing">Disconnect</button>
       </div>
       <div class="messaging">
-        <label for="chatInput"></label><input type="text" placeholder="Type a message..."
+        <div class="message-tools">
+          <button id="emojiBtn" class="tool-btn" title="表情">😊</button>
+          <button id="imageBtn" class="tool-btn" title="图片">🖼️</button>
+          <input type="file" id="imageInput" accept="image/*" style="display: none;">
+        </div>
+        <label for="chatInput"></label><input type="text" placeholder="输入消息... (输入 @help 查看指令)"
                                               id="chatInput">
         <button id="chatSend">Send</button>
+      </div>
+    </div>
+    <div id="emojiPicker" class="emoji-picker" style="display: none;">
+      <div class="emoji-grid">
+        <span class="emoji-item" data-emoji="😀">😀</span>
+        <span class="emoji-item" data-emoji="😂">😂</span>
+        <span class="emoji-item" data-emoji="🥰">🥰</span>
+        <span class="emoji-item" data-emoji="😎">😎</span>
+        <span class="emoji-item" data-emoji="🤔">🤔</span>
+        <span class="emoji-item" data-emoji="😢">😢</span>
+        <span class="emoji-item" data-emoji="😡">😡</span>
+        <span class="emoji-item" data-emoji="👍">👍</span>
+        <span class="emoji-item" data-emoji="👎">👎</span>
+        <span class="emoji-item" data-emoji="❤️">❤️</span>
+        <span class="emoji-item" data-emoji="🎉">🎉</span>
+        <span class="emoji-item" data-emoji="🔥">🔥</span>
+        <span class="emoji-item" data-emoji="💯">💯</span>
+        <span class="emoji-item" data-emoji="✨">✨</span>
+        <span class="emoji-item" data-emoji="🎁">🎁</span>
+        <span class="emoji-item" data-emoji="👋">👋</span>
+        <span class="emoji-item" data-emoji="🤝">🤝</span>
+        <span class="emoji-item" data-emoji="🙏">🙏</span>
+        <span class="emoji-item" data-emoji="🌹">🌹</span>
+        <span class="emoji-item" data-emoji="🌟">🌟</span>
+        <span class="emoji-item" data-emoji="💪">💪</span>
+        <span class="emoji-item" data-emoji="🎵">🎵</span>
+        <span class="emoji-item" data-emoji="🌈">🌈</span>
+        <span class="emoji-item" data-emoji="⭐">⭐</span>
       </div>
     </div>
   </div>
@@ -58,7 +91,6 @@
     });
 </script>
 <script>
-    // 查询登录用户的信息
     document.addEventListener('DOMContentLoaded', async () => {
         let user = JSON.parse(localStorage.getItem("user"));
         if (user) {
