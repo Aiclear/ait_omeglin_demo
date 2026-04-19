@@ -1,20 +1,44 @@
 package com.github.blackz;
 
-import io.javalin.websocket.WsContext;
+import com.alibaba.fastjson2.JSON;
+import com.github.blackz.db.AppHibernate;
+import com.github.blackz.db.entity.UserFriends;
+import com.github.blackz.jwt.JwtUtils;
+import com.github.blackz.security.UserInformation;
 import io.javalin.websocket.WsConfig;
+import io.javalin.websocket.WsContext;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import java.util.concurrent.ConcurrentLinkedQueue;
 
 public class Matchmaking {
 
     private static final Logger logger = LoggerFactory.getLogger(Matchmaking.class);
     private static final ConcurrentLinkedQueue<Exchange> queue = new ConcurrentLinkedQueue<>();
+    private static final Map<String, WsContext> userConnections = new ConcurrentHashMap<>();
+    private static final Map<WsContext, String> contextToUser = new ConcurrentHashMap<>();
 
     public static void websocket(WsConfig ws) {
-        ws.onConnect(WsContext::enableAutomaticPings);
-        ws.onClose(Matchmaking::pairingAbort);
+        ws.onConnect(ctx -> {
+            ctx.enableAutomaticPings();
+            UserInformation userInfo = getUserInfoFromContext(ctx);
+            if (userInfo != null) {
+                String userCode = userInfo.getUserCode();
+                logger.info("User connected: {}", userCode);
+                userConnections.put(userCode, ctx);
+                contextToUser.put(ctx, userCode);
+            }
+        });
+        ws.onClose(ctx -> {
+            pairingAbort(ctx);
+            String userCode = contextToUser.remove(ctx);
+            if (userCode != null) {
+                userConnections.remove(userCode);
+                logger.info("User disconnected: {}", userCode);
+            }
+        });
         ws.onMessage(user -> {
             logger.info("Received message: {}", user.message());
             var message = user.messageAsClass(Message.class);
@@ -25,7 +49,11 @@ public class Matchmaking {
                 case "SDP_OFFER", "SDP_ANSWER", "SDP_ICE_CANDIDATE" -> {
                     var exchange = findExchange(user);
                     if (exchange != null && exchange.a != null && exchange.b != null) {
-                        send(exchange.otherUser(user), message); // forward message to other user
+                        if (!isBlocked(exchange, user)) {
+                            send(exchange.otherUser(user), message);
+                        } else {
+                            logger.warn("Message blocked due to block relationship");
+                        }
                     } else {
                         logger.warn("Received SDP message from unpaired user");
                     }
@@ -34,10 +62,118 @@ public class Matchmaking {
         });
     }
 
+    private static UserInformation getUserInfoFromContext(WsContext ctx) {
+        try {
+            String authorization = ctx.header("Authorization");
+            if (authorization != null && authorization.startsWith("Bearer ")) {
+                String token = authorization.substring("Bearer ".length());
+                return parseToken(token);
+            }
+            String cookieAuth = ctx.cookie("Authorization");
+            if (cookieAuth != null) {
+                return parseToken(cookieAuth);
+            }
+        } catch (Exception e) {
+            logger.warn("Failed to get user info from WebSocket context", e);
+        }
+        return null;
+    }
+
+    private static UserInformation parseToken(String token) {
+        try {
+            var claimsJws = io.jsonwebtoken.Jwts.parser()
+                .verifyWith(io.jsonwebtoken.security.Keys.hmacShaKeyFor(
+                    "019b39a8-de97-74e2-a40b-a6304d8a2edb".getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                .build()
+                .parseSignedClaims(token);
+            return JSON.parseObject(claimsJws.getPayload().get("json").toString(), UserInformation.class);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String getUserCode(WsContext ctx) {
+        return contextToUser.get(ctx);
+    }
+
+    private static boolean isBlocked(Exchange exchange, WsContext user) {
+        String userCodeA = getUserCode(exchange.a);
+        String userCodeB = getUserCode(exchange.b);
+
+        if (userCodeA == null || userCodeB == null) {
+            return false;
+        }
+
+        return isBlockedRelationship(userCodeA, userCodeB);
+    }
+
+    public static boolean isBlockedRelationship(String userCode1, String userCode2) {
+        if (userCode1 == null || userCode2 == null) {
+            return false;
+        }
+
+        String codeX = userCode1.compareTo(userCode2) < 0 ? userCode1 : userCode2;
+        String codeY = userCode1.compareTo(userCode2) < 0 ? userCode2 : userCode1;
+
+        UserFriends friendship = AppHibernate.fromTransaction(session ->
+            session.createQuery(
+                "select uf from UserFriends uf " +
+                "where uf.userCodeX = :codeX and uf.userCodeY = :codeY",
+                UserFriends.class
+            )
+            .setParameter("codeX", codeX)
+            .setParameter("codeY", codeY)
+            .getSingleResultOrNull()
+        );
+
+        if (friendship == null) {
+            return false;
+        }
+
+        String xToY = friendship.getXToYState();
+        String yToX = friendship.getYToXState();
+
+        return "2".equals(xToY) || "2".equals(yToX);
+    }
+
+    public static void disconnectUsers(String userCode1, String userCode2) {
+        Exchange exchange = findExchangeByUserCodes(userCode1, userCode2);
+        if (exchange != null) {
+            send(exchange.a, new Message("FORCED_DISCONNECT"));
+            send(exchange.b, new Message("FORCED_DISCONNECT"));
+            queue.remove(exchange);
+            logger.info("Forced disconnect between {} and {}", userCode1, userCode2);
+        }
+    }
+
+    private static Exchange findExchangeByUserCodes(String userCode1, String userCode2) {
+        return queue.stream()
+            .filter(ex -> {
+                String codeA = getUserCode(ex.a);
+                String codeB = getUserCode(ex.b);
+                if (codeA == null || codeB == null) return false;
+                return (codeA.equals(userCode1) && codeB.equals(userCode2)) ||
+                       (codeA.equals(userCode2) && codeB.equals(userCode1));
+            })
+            .findFirst()
+            .orElse(null);
+    }
+
+    private static boolean canPairWith(WsContext user1, WsContext user2) {
+        String code1 = getUserCode(user1);
+        String code2 = getUserCode(user2);
+
+        if (code1 == null || code2 == null) {
+            return true;
+        }
+
+        return !isBlockedRelationship(code1, code2);
+    }
+
     private static void pairingStart(WsContext user) {
-        queue.removeIf(ex -> ex.a == user || ex.b == user); // prevent double queueing
+        queue.removeIf(ex -> ex.a == user || ex.b == user);
         var exchange = queue.stream()
-            .filter(ex -> ex.b == null)
+            .filter(ex -> ex.b == null && canPairWith(ex.a, user))
             .findFirst()
             .orElse(null);
         if (exchange != null) {
@@ -73,7 +209,7 @@ public class Matchmaking {
             .orElse(null);
     }
 
-    private static void send(WsContext user, Message message) { // null safe send method
+    private static void send(WsContext user, Message message) {
         if (user != null) {
             user.send(message);
         }

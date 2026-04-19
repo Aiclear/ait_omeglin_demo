@@ -181,6 +181,146 @@ public class UserFriendsHandler {
         );
     }
 
+    public static void blockFriend(Context context) {
+        BlockFriendDto blockDto = context.bodyAsClass(BlockFriendDto.class);
+        UserInformation userInfo = SecurityContext.getContext();
+        String currentUserCode = userInfo.getUserCode();
+        String friendCode = blockDto.getFriendCode();
+
+        UserFriends friendship = findFriendship(currentUserCode, friendCode);
+
+        if (friendship == null) {
+            context.json(ResultDto.error("不存在好友关系"));
+            return;
+        }
+
+        String xToYState = friendship.getXToYState();
+        String yToXState = friendship.getYToXState();
+
+        if (!"1".equals(xToYState) || !"1".equals(yToXState)) {
+            context.json(ResultDto.error("对方不是您的好友"));
+            return;
+        }
+
+        if (currentUserCode.equals(friendship.getUserCodeX())) {
+            friendship.setXToYState("2");
+        } else {
+            friendship.setYToXState("2");
+        }
+        friendship.setUpdateTime(LocalDateTime.now());
+
+        AppHibernate.inTransaction(session -> session.update(friendship));
+
+        context.json(ResultDto.ok("已成功拉黑好友"));
+    }
+
+    public static void unblockFriend(Context context) {
+        UnblockFriendDto unblockDto = context.bodyAsClass(UnblockFriendDto.class);
+        UserInformation userInfo = SecurityContext.getContext();
+        String currentUserCode = userInfo.getUserCode();
+        String friendCode = unblockDto.getFriendCode();
+
+        UserFriends friendship = findFriendship(currentUserCode, friendCode);
+
+        if (friendship == null) {
+            context.json(ResultDto.error("不存在好友关系"));
+            return;
+        }
+
+        String myState = currentUserCode.equals(friendship.getUserCodeX()) 
+            ? friendship.getXToYState() 
+            : friendship.getYToXState();
+
+        if (!"2".equals(myState)) {
+            context.json(ResultDto.error("该好友不在您的黑名单中"));
+            return;
+        }
+
+        if (currentUserCode.equals(friendship.getUserCodeX())) {
+            friendship.setXToYState("1");
+        } else {
+            friendship.setYToXState("1");
+        }
+        friendship.setUpdateTime(LocalDateTime.now());
+
+        AppHibernate.inTransaction(session -> session.update(friendship));
+
+        context.json(ResultDto.ok("已成功解除拉黑"));
+    }
+
+    public static void removeFriend(Context context) {
+        RemoveFriendDto removeDto = context.bodyAsClass(RemoveFriendDto.class);
+        UserInformation userInfo = SecurityContext.getContext();
+        String currentUserCode = userInfo.getUserCode();
+        String friendCode = removeDto.getFriendCode();
+
+        UserFriends friendship = findFriendship(currentUserCode, friendCode);
+
+        if (friendship == null) {
+            context.json(ResultDto.error("不存在好友关系"));
+            return;
+        }
+
+        AppHibernate.inTransaction(session -> session.delete(friendship));
+
+        context.json(ResultDto.ok("已成功删除好友"));
+    }
+
+    public static void getFriendshipState(Context context) {
+        UserInformation userInfo = SecurityContext.getContext();
+        String currentUserCode = userInfo.getUserCode();
+        String friendCode = context.queryParam("friendCode");
+
+        if (friendCode == null || friendCode.trim().isEmpty()) {
+            context.json(ResultDto.error("请提供好友编码"));
+            return;
+        }
+
+        UserFriends friendship = findFriendship(currentUserCode, friendCode);
+
+        if (friendship == null) {
+            context.json(ResultDto.ok(FriendshipStateDto.NO_RELATION));
+            return;
+        }
+
+        String myState;
+        String friendState;
+
+        if (currentUserCode.equals(friendship.getUserCodeX())) {
+            myState = friendship.getXToYState();
+            friendState = friendship.getYToXState();
+        } else {
+            myState = friendship.getYToXState();
+            friendState = friendship.getXToYState();
+        }
+
+        FriendshipStateDto stateDto = new FriendshipStateDto();
+        stateDto.setMyState(myState);
+        stateDto.setFriendState(friendState);
+
+        if ("0".equals(myState) && "0".equals(friendState)) {
+            if (currentUserCode.equals(friendship.getProactiveUserCode())) {
+                stateDto.setStatus("PENDING_CONFIRM");
+            } else {
+                stateDto.setStatus("WAITING_MY_CONFIRM");
+            }
+        } else if ("1".equals(myState) && "1".equals(friendState)) {
+            stateDto.setStatus("FRIENDS");
+        } else if ("2".equals(myState) || "2".equals(friendState)) {
+            if ("2".equals(myState) && "2".equals(friendState)) {
+                stateDto.setStatus("BOTH_BLOCKED");
+            } else if ("2".equals(myState)) {
+                stateDto.setStatus("I_BLOCKED");
+            } else {
+                stateDto.setStatus("FRIEND_BLOCKED");
+            }
+        } else {
+            stateDto.setStatus("OTHER");
+        }
+
+        context.json(ResultDto.ok(stateDto));
+    }
+
     @Data
     public static class MakeFriendDto {
         private String friendCode;
@@ -203,5 +343,32 @@ public class UserFriendsHandler {
         private String userCode;
         private String username;
         private LocalDateTime createTime;
+    }
+
+    @Data
+    public static class BlockFriendDto {
+        private String friendCode;
+    }
+
+    @Data
+    public static class UnblockFriendDto {
+        private String friendCode;
+    }
+
+    @Data
+    public static class RemoveFriendDto {
+        private String friendCode;
+    }
+
+    @Data
+    public static class FriendshipStateDto {
+        public static final FriendshipStateDto NO_RELATION = new FriendshipStateDto();
+        static {
+            NO_RELATION.setStatus("NO_RELATION");
+        }
+
+        private String myState;
+        private String friendState;
+        private String status;
     }
 }
